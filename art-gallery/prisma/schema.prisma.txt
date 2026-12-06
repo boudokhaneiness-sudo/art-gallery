@@ -1,0 +1,612 @@
+// Prisma Schema for Immersive Art Gallery
+// Run: npx prisma generate && npx prisma db push
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum UserRole {
+  VISITOR
+  ARTIST
+  COLLECTOR
+  CURATOR
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum ArtistStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+  SUSPENDED
+}
+
+enum ArtworkStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  LISTED
+  SOLD
+  RESERVED
+  ARCHIVED
+  REJECTED
+}
+
+enum ArtworkType {
+  PAINTING
+  SCULPTURE
+  PHOTOGRAPHY
+  PRINT
+  DRAWING
+  MIXED_MEDIA
+  DIGITAL
+  INSTALLATION
+  OTHER
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  COMPLETED
+  CANCELLED
+  REFUNDED
+  DISPUTED
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+  CANCELLED
+}
+
+enum SubscriptionTier {
+  FREE
+  ENTHUSIAST
+  COLLECTOR
+  PATRON
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  PAUSED
+  TRIALING
+  INCOMPLETE
+}
+
+enum ExhibitionStatus {
+  DRAFT
+  UPCOMING
+  LIVE
+  ENDED
+  ARCHIVED
+}
+
+enum NotificationType {
+  NEW_ARTWORK
+  NEW_EXHIBITION
+  ORDER_UPDATE
+  PAYMENT_SUCCESS
+  PAYMENT_FAILED
+  SUBSCRIPTION_RENEWAL
+  SUBSCRIPTION_CANCELLED
+  ARTIST_VERIFIED
+  ARTWORK_SOLD
+  MESSAGE_RECEIVED
+  SYSTEM_ANNOUNCEMENT
+}
+
+// ============================================
+// MODELS
+// ============================================
+
+model User {
+  id                String            @id @default(cuid())
+  clerkId           String            @unique
+  email             String            @unique
+  name              String?
+  username          String?           @unique
+  avatarUrl         String?
+  bio               String?           @db.Text
+  role              UserRole          @default(VISITOR)
+  emailVerified     Boolean           @default(false)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  lastLoginAt       DateTime?
+
+  // Relations
+  artistProfile     ArtistProfile?
+  collectorProfile  CollectorProfile?
+  addresses         Address[]
+  orders            Order[]
+  subscriptions     Subscription[]
+  favorites         Favorite[]
+  notifications     Notification[]
+  reviews           Review[]
+  messages          Message[]         @relation("SentMessages")
+  receivedMessages  Message[]         @relation("ReceivedMessages")
+  galleryVisits     GalleryVisit[]
+
+  @@index([clerkId])
+  @@index([email])
+  @@index([username])
+}
+
+model ArtistProfile {
+  id                String            @id @default(cuid())
+  userId            String            @unique
+  displayName       String
+  slug              String            @unique
+  headline          String?
+  bio               String?           @db.Text
+  cv                String?           @db.Text
+  statement         String?           @db.Text
+  websiteUrl        String?
+  instagramUrl      String?
+  twitterUrl        String?
+  location          String?
+  coordinates       String?
+  status            ArtistStatus      @default(PENDING_VERIFICATION)
+  verificationNotes String?           @db.Text
+  verifiedAt        DateTime?
+  stripeAccountId   String?
+  onboardingComplete Boolean          @default(false)
+  commissionRate    Float             @default(0.15)
+  totalSales        Float             @default(0)
+  totalArtworks     Int               @default(0)
+  followersCount    Int               @default(0)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  // Relations
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  artworks          Artwork[]
+  exhibitions       Exhibition[]
+  followers         ArtistFollower[]  @relation("FollowedArtist")
+  following         ArtistFollower[]  @relation("FollowerUser")
+  payouts           Payout[]
+
+  @@index([slug])
+  @@index([status])
+  @@index([location])
+}
+
+model CollectorProfile {
+  id                String            @id @default(cuid())
+  userId            String            @unique
+  displayName       String?
+  companyName       String?
+  collectorType     String?
+  budgetRangeMin    Float?
+  budgetRangeMax    Float?
+  preferredStyles   String[]
+  preferredMediums  String[]
+  shippingAddressId String?
+  billingAddressId  String?
+  vipStatus         Boolean           @default(false)
+  vipSince          DateTime?
+  totalSpent        Float             @default(0)
+  totalOrders       Int               @default(0)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  // Relations
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shippingAddress   Address?          @relation("CollectorShipping", fields: [shippingAddressId], references: [id])
+  billingAddress    Address?          @relation("CollectorBilling", fields: [billingAddressId], references: [id])
+
+  @@index([collectorType])
+  @@index([vipStatus])
+}
+
+model Address {
+  id              String   @id @default(cuid())
+  userId          String
+  type            String
+  name            String?
+  line1           String
+  line2           String?
+  city            String
+  state           String?
+  postalCode      String
+  country         String   @default("SA")
+  phone           String?
+  isDefault       Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shippingFor     CollectorProfile[] @relation("CollectorShipping")
+  billingFor      CollectorProfile[] @relation("CollectorBilling")
+
+  @@index([userId])
+}
+
+model Artwork {
+  id                String        @id @default(cuid())
+  artistId          String
+  title             String
+  slug              String
+  description       String?       @db.Text
+  story             String?       @db.Text
+  type              ArtworkType
+  medium            String
+  style             String?
+  subject           String?
+  tags              String[]
+  year              Int?
+  width             Float
+  height            Float
+  depth             Float?
+  diameter          Float?
+  weight            Float?
+  framed            Boolean       @default(false)
+  frameDetails      String?       @db.Text
+  edition           Boolean       @default(false)
+  editionNumber     Int?
+  editionTotal      Int?
+  certificateOfAuth Boolean       @default(true)
+  signature         Boolean       @default(true)
+  signatureLocation String?
+  provenance        String?       @db.Text
+  condition         String?       @db.Text
+  status            ArtworkStatus @default(DRAFT)
+  price             Float
+  currency          String        @default("SAR")
+  compareAtPrice    Float?
+  costPrice         Float?
+  inventoryCount    Int           @default(1)
+  reservedCount     Int           @default(0)
+  soldCount         Int           @default(0)
+  viewCount         Int           @default(0)
+  favoriteCount     Int           @default(0)
+  featured          Boolean       @default(false)
+  allowOffers       Boolean       @default(true)
+  minOfferPrice     Float?
+  publishedAt       DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  // Relations
+  artist            ArtistProfile @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  images            ArtworkImage[]
+  videos            ArtworkVideo[]
+  details           ArtworkDetail?
+  exhibitions       ExhibitionArtwork[]
+  orderItems        OrderItem[]
+  favorites         Favorite[]
+  reviews           Review[]
+  arModel           ARModel?
+
+  @@unique([artistId, slug])
+  @@index([artistId])
+  @@index([status])
+  @@index([type])
+  @@index([style])
+  @@index([featured])
+  @@index([price])
+  @@index([publishedAt])
+  @@index([tags])
+}
+
+model ArtworkImage {
+  id            String    @id @default(cuid())
+  artworkId     String
+  url           String
+  alt           String?
+  width         Int
+  height        Int
+  size          Int
+  format        String
+  position      Int       @default(0)
+  isPrimary     Boolean   @default(false)
+  isZoomable    Boolean   @default(true)
+  zoomLevel     Int       @default(5)
+  createdAt     DateTime  @default(now())
+
+  artwork       Artwork   @relation(fields: [artworkId], references: [id], onDelete: Cascade)
+
+  @@index([artworkId])
+  @@index([position])
+}
+
+model ArtworkVideo {
+  id            String   @id @default(cuid())
+  artworkId     String
+  url           String
+  thumbnailUrl  String?
+  title         String?
+  duration      Int?
+  position      Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  artwork       Artwork  @relation(fields: [artworkId], references: [id], onDelete: Cascade)
+
+  @@index([artworkId])
+}
+
+model ArtworkDetail {
+  id                    String   @id @default(cuid())
+  artworkId             String   @unique
+  support               String?
+  ground                String?
+  technique             String?
+  varnish               String?
+  conservationHistory   String?  @db.Text
+  exhibitionHistory     String?  @db.Text
+  publicationHistory    String?  @db.Text
+  packagingDetails      String?  @db.Text
+  shippingRequirements  String?  @db.Text
+  insuranceValue        Float?
+  arScale               Float    @default(1.0)
+  arPosition            String?
+  arRotation            String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  artwork               Artwork  @relation(fields: [artworkId], references: [id], onDelete: Cascade)
+}
+
+model ARModel {
+  id            String   @id @default(cuid())
+  artworkId     String   @unique
+  modelUrl      String
+  usdzUrl       String?
+  thumbnailUrl  String?
+  scale         Float    @default(1.0)
+  position      String
+  rotation      String
+  fileSize      Int
+  triangles     Int?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  artwork       Artwork  @relation(fields: [artworkId], references: [id], onDelete: Cascade)
+}
+
+model Exhibition {
+  id                String            @id @default(cuid())
+  artistId          String?
+  curatorId         String?
+  title             String
+  slug              String            @unique
+  description       String?           @db.Text
+  curatorialStatement String?         @db.Text
+  startDate         DateTime
+  endDate           DateTime?
+  timezone          String            @default("Asia/Riyadh")
+  location          String?
+  virtualTourUrl    String?
+  coverImage        String?
+  status            ExhibitionStatus  @default(DRAFT)
+  isVirtual         Boolean           @default(true)
+  isPublic          Boolean           @default(true)
+  requireInvite     Boolean           @default(false)
+  maxVisitors       Int?
+  currentVisitors   Int               @default(0)
+  totalVisitors     Int               @default(0)
+  viewCount         Int               @default(0)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  publishedAt       DateTime?
+
+  // Relations
+  artist            ArtistProfile?    @relation(fields: [artistId], references: [id], onDelete: SetNull)
+  curator           User?             @relation(fields: [curatorId], references: [id], onDelete: SetNull)
+  artworks          ExhibitionArtwork[]
+  visits            GalleryVisit[]
+
+  @@index([artistId])
+  @@index([status])
+  @@index([startDate])
+  @@index([slug])
+}
+
+model ExhibitionArtwork {
+  id            String   @id @default(cuid())
+  exhibitionId  String
+  artworkId     String
+  position      Int      @default(0)
+  room          String?
+  wallPosition  String?
+  lighting      String?
+  audioGuide    String?
+  createdAt     DateTime @default(now())
+
+  exhibition    Exhibition @relation(fields: [exhibitionId], references: [id], onDelete: Cascade)
+  artwork       Artwork    @relation(fields: [artworkId], references: [id], onDelete: Cascade)
+
+  @@unique([exhibitionId, artworkId])
+  @@index([exhibitionId])
+  @@index([artworkId])
+}
+
+model GalleryVisit {
+  id            String      @id @default(cuid())
+  userId        String?
+  sessionId     String
+  exhibitionId  String?
+  artworkId     String?
+  entryTime     DateTime    @default(now())
+  exitTime      DateTime?
+  duration      Int?
+  path          String?     @db.Text
+  interactions  String?     @db.Text
+  deviceInfo    String?
+  referrer      String?
+  createdAt     DateTime    @default(now())
+
+  user          User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  exhibition    Exhibition? @relation(fields: [exhibitionId], references: [id], onDelete: SetNull)
+  artwork       Artwork?    @relation(fields: [artworkId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([sessionId])
+  @@index([exhibitionId])
+  @@index([artworkId])
+  @@index([entryTime])
+}
+
+model Order {
+  id                    String        @id @default(cuid())
+  orderNumber           String        @unique
+  userId                String
+  status                OrderStatus   @default(PENDING)
+  paymentStatus         PaymentStatus @default(PENDING)
+  subtotal              Float
+  discount              Float         @default(0)
+  tax                   Float         @default(0)
+  shipping              Float         @default(0)
+  total                 Float
+  currency              String        @default("SAR")
+  shippingAddress       String        @db.Text
+  billingAddress        String        @db.Text
+  shippingMethod        String?
+  trackingNumber        String?
+  shippingCarrier       String?
+  shippedAt             DateTime?
+  deliveredAt           DateTime?
+  notes                 String?       @db.Text
+  internalNotes         String?       @db.Text
+  stripePaymentIntentId String?
+  stripeSessionId       String?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  completedAt           DateTime?
+
+  // Relations
+  user                  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items                 OrderItem[]
+  payments              Payment[]
+  statusHistory         OrderStatusHistory[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([paymentStatus])
+  @@index([orderNumber])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id            String   @id @default(cuid())
+  orderId       String
+  artworkId     String
+  quantity      Int      @default(1)
+  unitPrice     Float
+  totalPrice    Float
+  artworkTitle  String
+  artworkImage  String?
+  artistName    String
+  artistId      String
+  createdAt     DateTime @default(now())
+
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  artwork       Artwork  @relation(fields: [artworkId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([artworkId])
+  @@index([artistId])
+}
+
+model OrderStatusHistory {
+  id            String       @id @default(cuid())
+  orderId       String
+  status        OrderStatus
+  note          String?
+  createdBy     String?
+  createdAt     DateTime     @default(now())
+
+  order         Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model Payment {
+  id                    String         @id @default(cuid())
+  orderId               String
+  amount                Float
+  currency              String         @default("SAR")
+  status                PaymentStatus  @default(PENDING)
+  method                String
+  stripePaymentIntentId String?        @unique
+  stripeChargeId        String?
+  stripeRefundId        String?
+  metadata              String?        @db.Text
+  failureReason         String?
+  failureCode           String?
+  processedAt           DateTime?
+  refundedAt            DateTime?
+  refundAmount          Float?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  order                 Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([stripePaymentIntentId])
+  @@index([status])
+}
+
+model Subscription {
+  id                      String             @id @default(cuid())
+  userId                  String
+  tier                    SubscriptionTier   @default(FREE)
+  status                  SubscriptionStatus @default(ACTIVE)
+  stripeCustomerId        String?
+  stripeSubscriptionId    String?            @unique
+  stripePriceId           String?
+  stripeCurrentPeriodEnd  DateTime?
+  stripeCancelAtPeriodEnd Boolean            @default(false)
+  trialStart              DateTime?
+  trialEnd                DateTime?
+  billingCycleAnchor      DateTime?
+  currentPeriodStart      DateTime?
+  currentPeriodEnd        DateTime?
+  amount                  Float
+  currency                String             @default("SAR")
+  interval                String
+  metadata                String?            @db.Text
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+  cancelledAt             DateTime?
+
+  // Relations
+  user                    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invoices                Invoice[]
+
+  @@index([userId])
+  @@index([stripeSubscriptionId])
+  @@index([status])
+  @@index([tier])
+}
+
+model Invoice {
+  id                    String   @id @default(cuid())
+  subscriptionId        String
+  stripeInvoiceId       String?  @unique
+  amount                Float
+  currency              String   @default("SAR")
+  status                String
+  invoiceUrl            String?
+  invoicePdf            String?
+  periodStart           DateTime
+  periodEnd             DateTime
+  paidAt                DateTime?
+  createdAt             DateTime
