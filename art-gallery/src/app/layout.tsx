@@ -6,14 +6,14 @@ import { Footer } from '@/components/layout/Footer';
 import { Providers } from './providers';
 
 const inter = Inter({
-  subsets: ['latin'],  // ✅ أزل 'arabic' هنا
+  subsets: ['latin'],
   variable: '--font-inter',
   display: 'swap',
   preload: true,
 });
 
 const playfair = Playfair_Display({
-  subsets: ['latin'],  // ✅ أزل 'arabic' هنا أيضًا
+  subsets: ['latin'],
   variable: '--font-playfair',
   display: 'swap',
   preload: true,
